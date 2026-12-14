@@ -4,6 +4,7 @@
 --
 --   Popup.Watch(config)  keep the popup queued across teleports (no popup right now)
 --   Popup.Run(config)    watch + show the popup now (this is what the queue runs)
+--   Popup.Reset()        turn the popup back on after a Quit (why148 calls this when it starts)
 --
 --   config = { Script = "<url of the main why148 script>", Popup = "<url of this file>" }
 
@@ -99,8 +100,8 @@ end
 local Popup = {}
 
 -- onYes may return false, "reason" to keep the popup open and show the reason.
--- onNo is an optional callback.
-function Popup.Ask(onYes, onNo)
+-- onNo and onQuit are optional callbacks.
+function Popup.Ask(onYes, onNo, onQuit)
 	local parent = guiParent()
 	local old = parent:FindFirstChild(NAME)
 	if old then
@@ -183,7 +184,7 @@ function Popup.Ask(onYes, onNo)
 		end)
 	end
 
-	local buttonW = (WIN_W - PAD * 2 - GAP) / 2
+	local buttonW = (WIN_W - PAD * 2 - GAP * 2) / 3
 	local function button(text, x, primary)
 		local base = primary and COLOR.ICON_ON or COLOR.SURFACE
 		local hover = primary and Color3.new(1, 1, 1) or COLOR.PILL
@@ -210,6 +211,7 @@ function Popup.Ask(onYes, onNo)
 
 	local yes = button("Yes", PAD, true)
 	local no = button("No", PAD + buttonW + GAP, false)
+	local quit = button("Quit", PAD + (buttonW + GAP) * 2, false)
 
 	yes.Activated:Connect(function()
 		if closed or busy then
@@ -245,6 +247,16 @@ function Popup.Ask(onYes, onNo)
 		close()
 		if onNo then
 			task.spawn(onNo)
+		end
+	end)
+
+	quit.Activated:Connect(function()
+		if closed or busy then
+			return
+		end
+		close()
+		if onQuit then
+			task.spawn(onQuit)
 		end
 	end)
 
@@ -288,6 +300,36 @@ end
 -- =========================================================
 -- what the queue runs in the new game
 -- =========================================================
+-- =========================================================
+-- quit: no more popups until why148 is run again
+-- (a tiny flag file, deleted by Popup.Reset, so a new Roblox session starts fresh)
+-- =========================================================
+local QUIT_FILE = "Why148.quit"
+
+local function quitSet()
+	local ok, found = pcall(function()
+		return typeof(isfile) == "function" and isfile(QUIT_FILE)
+	end)
+	return ok and found == true
+end
+
+function Popup.Quit()
+	local ok = pcall(function()
+		writefile(QUIT_FILE, "1")
+	end)
+	if not ok then
+		warn("[why148] couldn't remember Quit, the popup will show again in the next game")
+	end
+end
+
+function Popup.Reset()
+	pcall(function()
+		if typeof(isfile) == "function" and isfile(QUIT_FILE) and typeof(delfile) == "function" then
+			delfile(QUIT_FILE)
+		end
+	end)
+end
+
 local function loadMain(url)
 	local got, body = pcall(function()
 		return game:HttpGet(url)
@@ -310,10 +352,13 @@ function Popup.Run(config)
 	if not game:IsLoaded() then
 		game.Loaded:Wait()
 	end
+	if quitSet() then
+		return -- Quit was pressed earlier this session: show nothing, queue nothing
+	end
 	Popup.Watch(config)
 	Popup.Ask(function()
 		return loadMain(config.Script)
-	end)
+	end, nil, Popup.Quit)
 end
 
 return Popup
