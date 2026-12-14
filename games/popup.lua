@@ -35,12 +35,13 @@ local COLOR = {
 	SHADE = Color3.fromRGB(0, 0, 0), -- dims the main popup behind it
 }
 
-local WIN_W, WIN_H = 330, 150
+local WIN_W, WIN_H = 330, 164
 local PAD = 14
 local HEAD_H = 32 -- header row with the brand and game name
-local BTN_H = 30
-local GAP = 6 -- space between the buttons
-local WIN_RADIUS, BTN_RADIUS = 6, 4
+local BTN_H = 32
+local GAP = 8 -- space between the buttons
+local WIN_RADIUS, BTN_RADIUS = 10, 7
+local ICON = 56 -- game icon size
 local SMALL_W, SMALL_H = 250, 100 -- the small "No" popup
 local SMALL_PAD = 12
 
@@ -118,7 +119,13 @@ local function button(parent, text, x, y, width, primary)
 		tween(b, 0.12, { BackgroundColor3 = hover, TextColor3 = textHover })
 	end)
 	b.MouseLeave:Connect(function()
-		tween(b, 0.12, { BackgroundColor3 = base, TextColor3 = textBase })
+		tween(b, 0.12, { BackgroundColor3 = base, TextColor3 = textBase, BackgroundTransparency = 0 })
+	end)
+	b.MouseButton1Down:Connect(function()
+		tween(b, 0.06, { BackgroundTransparency = 0.25 })
+	end)
+	b.MouseButton1Up:Connect(function()
+		tween(b, 0.12, { BackgroundTransparency = 0 })
 	end)
 	return b
 end
@@ -187,10 +194,17 @@ function Popup.Ask(onYes, onNo, onQuit)
 
 	local window = make("Frame", {
 		Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 16),
-		Size = UDim2.fromOffset(WIN_W, WIN_H), BackgroundColor3 = COLOR.WINDOW, BorderSizePixel = 0,
+		Size = UDim2.fromOffset(WIN_W, WIN_H), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
 	}, gui)
 	corner(window, WIN_RADIUS)
-	stroke(window, COLOR.WINDOW_LINE)
+	make("UIGradient", {
+		Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(23, 23, 28), Color3.fromRGB(11, 11, 13)),
+	}, window)
+	make("UIGradient", {
+		Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(68, 68, 80), Color3.fromRGB(32, 32, 38)),
+	}, stroke(window, Color3.new(1, 1, 1)))
+	local windowPop = make("UIScale", { Scale = 0.94 }, window)
+	tween(windowPop, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
 
 	-- header row: brand on the left, the game's name on the right
 	make("TextLabel", {
@@ -200,11 +214,21 @@ function Popup.Ask(onYes, onNo, onQuit)
 		TextXAlignment = Enum.TextXAlignment.Left,
 	}, window)
 
+	-- game icon on the left (GameId is what Roblox uses for game icons)
+	local icon = make("ImageLabel", {
+		Name = "Icon", Position = UDim2.fromOffset(PAD, HEAD_H + 14), Size = UDim2.fromOffset(ICON, ICON),
+		BackgroundColor3 = COLOR.PILL, BorderSizePixel = 0,
+		Image = "rbxthumb://type=GameIcon&id=" .. game.GameId .. "&w=150&h=150",
+	}, window)
+	corner(icon, BTN_RADIUS)
+	stroke(icon, COLOR.CONFIRM_LINE)
+
+	local textX = PAD + ICON + 12
 	local gameName = make("TextLabel", {
-		Name = "Game", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -PAD, 0, 0), Size = UDim2.new(1, -PAD * 2 - 90, 0, HEAD_H),
-		Text = "", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = COLOR.TEXT_DIM,
-		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+		Name = "Game", BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, HEAD_H + 34),
+		Size = UDim2.new(1, -textX - PAD, 0, 16), Text = "This game", Font = Enum.Font.GothamMedium,
+		TextSize = 12, TextColor3 = COLOR.TEXT,
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 	}, window)
 	task.spawn(function()
 		local ok, info = pcall(function()
@@ -221,14 +245,14 @@ function Popup.Ask(onYes, onNo, onQuit)
 	}, window)
 
 	make("TextLabel", {
-		Name = "Heading", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, HEAD_H + 12), Size = UDim2.new(1, -PAD * 2, 0, 20),
+		Name = "Heading", BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, HEAD_H + 13), Size = UDim2.new(1, -textX - PAD, 0, 20),
 		Text = "New game detected", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = COLOR.TEXT,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	}, window)
 
 	local body = make("TextLabel", {
-		Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, HEAD_H + 34), Size = UDim2.new(1, -PAD * 2, 0, 32),
-		Text = "Do you want to load why148 into this game?", Font = Enum.Font.Gotham, TextSize = 12,
+		Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(textX, HEAD_H + 52), Size = UDim2.new(1, -textX - PAD, 0, 28),
+		Text = "Load why148 here?", Font = Enum.Font.Gotham, TextSize = 11,
 		TextColor3 = COLOR.TEXT_DIM, TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
 	}, window)
