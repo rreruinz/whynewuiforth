@@ -40,7 +40,7 @@ local PAD = 14
 local HEAD_H = 32 -- header row with the brand and game name
 local BTN_H = 32
 local GAP = 8 -- space between the buttons
-local WIN_RADIUS, BTN_RADIUS = 10, 7
+local WIN_RADIUS, BTN_RADIUS = 3, 2
 local ICON = 56 -- game icon size
 local SMALL_W, SMALL_H = 250, 100 -- the small "No" popup
 local SMALL_PAD = 12
@@ -385,6 +385,8 @@ end
 -- teleport watcher: queues this popup for the next game
 -- =========================================================
 function Popup.Watch(config)
+	Popup.Reset() -- running why148 again undoes "Quit fully"
+
 	if genv.Why148Autoexec then
 		return true -- the autoexec loader already shows the popup in every game
 	end
@@ -422,7 +424,7 @@ local QUIT_FILE = "Why148.quit"
 
 local function quitSet()
 	local ok, found = pcall(function()
-		return typeof(isfile) == "function" and isfile(QUIT_FILE)
+		return isfile(QUIT_FILE) and readfile(QUIT_FILE) == "1"
 	end)
 	return ok and found == true
 end
@@ -438,8 +440,8 @@ end
 
 function Popup.Reset()
 	pcall(function()
-		if typeof(isfile) == "function" and isfile(QUIT_FILE) and typeof(delfile) == "function" then
-			delfile(QUIT_FILE)
+		if isfile(QUIT_FILE) then
+			writefile(QUIT_FILE, "0")
 		end
 	end)
 end
