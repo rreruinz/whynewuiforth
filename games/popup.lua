@@ -9,6 +9,7 @@
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 -- =========================================================
 -- config (same theme as why148)
@@ -27,11 +28,15 @@ local COLOR = {
 	TEXT = Color3.fromRGB(226, 226, 232),
 	TEXT_DIM = Color3.fromRGB(122, 122, 132),
 	ICON_ON = Color3.fromRGB(238, 238, 244),
+	ERROR = Color3.fromRGB(204, 102, 102),
 }
 
-local WIN_W, WIN_H = 340, 170
-local PAD = 16
-local BTN_H = 36
+local WIN_W, WIN_H = 330, 150
+local PAD = 14
+local HEAD_H = 32 -- header row with the brand and game name
+local BTN_H = 30
+local GAP = 6 -- space between the buttons
+local WIN_RADIUS, BTN_RADIUS = 6, 4
 
 local okEnv, genv = pcall(getgenv)
 if not okEnv or type(genv) ~= "table" then
@@ -93,7 +98,8 @@ end
 -- =========================================================
 local Popup = {}
 
--- onYes / onNo are optional callbacks
+-- onYes may return false, "reason" to keep the popup open and show the reason.
+-- onNo is an optional callback.
 function Popup.Ask(onYes, onNo)
 	local parent = guiParent()
 	local old = parent:FindFirstChild(NAME)
@@ -120,32 +126,52 @@ function Popup.Ask(onYes, onNo)
 		Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 16),
 		Size = UDim2.fromOffset(WIN_W, WIN_H), BackgroundColor3 = COLOR.WINDOW, BorderSizePixel = 0,
 	}, gui)
-	corner(window, 14)
+	corner(window, WIN_RADIUS)
 	stroke(window, COLOR.WINDOW_LINE)
 
-	-- small brand tag
+	-- header row: brand on the left, the game's name on the right
 	make("TextLabel", {
-		Name = "Brand", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, 14), Size = UDim2.new(1, -PAD * 2, 0, 16),
+		Name = "Brand", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, 0), Size = UDim2.fromOffset(80, HEAD_H),
 		Text = 'why<font color="' .. TITLE_DIM .. '">148</font>', RichText = true,
 		Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = COLOR.TEXT,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	}, window)
 
-	make("TextLabel", {
-		Name = "Heading", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, 38), Size = UDim2.new(1, -PAD * 2, 0, 24),
-		Text = "New game detected", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = COLOR.TEXT,
-		TextXAlignment = Enum.TextXAlignment.Left,
+	local gameName = make("TextLabel", {
+		Name = "Game", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -PAD, 0, 0), Size = UDim2.new(1, -PAD * 2 - 90, 0, HEAD_H),
+		Text = "", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = COLOR.TEXT_DIM,
+		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+	}, window)
+	task.spawn(function()
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfo(game.PlaceId)
+		end)
+		if ok and info and info.Name and gameName.Parent then
+			gameName.Text = info.Name
+		end
+	end)
+
+	make("Frame", {
+		Name = "Line", Position = UDim2.fromOffset(0, HEAD_H), Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = COLOR.LINE, BorderSizePixel = 0,
 	}, window)
 
 	make("TextLabel", {
-		Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, 68), Size = UDim2.new(1, -PAD * 2, 0, 36),
-		Text = "Do you want to load why148 into this game?", Font = Enum.Font.Gotham, TextSize = 13,
+		Name = "Heading", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, HEAD_H + 12), Size = UDim2.new(1, -PAD * 2, 0, 20),
+		Text = "New game detected", Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = COLOR.TEXT,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, window)
+
+	local body = make("TextLabel", {
+		Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(PAD, HEAD_H + 34), Size = UDim2.new(1, -PAD * 2, 0, 32),
+		Text = "Do you want to load why148 into this game?", Font = Enum.Font.Gotham, TextSize = 12,
 		TextColor3 = COLOR.TEXT_DIM, TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
 	}, window)
 
-	local closed = false
-	local function close(callback)
+	local closed, busy = false, false
+	local function close()
 		if closed then
 			return
 		end
@@ -155,12 +181,9 @@ function Popup.Ask(onYes, onNo)
 		task.delay(0.3, function()
 			gui:Destroy()
 		end)
-		if callback then
-			task.spawn(callback)
-		end
 	end
 
-	local buttonW = (WIN_W - PAD * 2 - 8) / 2
+	local buttonW = (WIN_W - PAD * 2 - GAP) / 2
 	local function button(text, x, primary)
 		local base = primary and COLOR.ICON_ON or COLOR.SURFACE
 		local hover = primary and Color3.new(1, 1, 1) or COLOR.PILL
@@ -168,11 +191,11 @@ function Popup.Ask(onYes, onNo)
 		local textHover = primary and COLOR.WINDOW or COLOR.TEXT
 
 		local b = make("TextButton", {
-			Name = text, AutoButtonColor = false, Text = text, Font = Enum.Font.GothamMedium, TextSize = 13,
+			Name = text, AutoButtonColor = false, Text = text, Font = Enum.Font.GothamMedium, TextSize = 12,
 			Position = UDim2.fromOffset(x, WIN_H - PAD - BTN_H), Size = UDim2.fromOffset(buttonW, BTN_H),
 			BackgroundColor3 = base, TextColor3 = textBase, BorderSizePixel = 0,
 		}, window)
-		corner(b, 10)
+		corner(b, BTN_RADIUS)
 		if not primary then
 			stroke(b)
 		end
@@ -185,14 +208,44 @@ function Popup.Ask(onYes, onNo)
 		return b
 	end
 
-	local no = button("No", PAD, false)
-	local yes = button("Yes", PAD + buttonW + 8, true)
+	local yes = button("Yes", PAD, true)
+	local no = button("No", PAD + buttonW + GAP, false)
+
+	yes.Activated:Connect(function()
+		if closed or busy then
+			return
+		end
+		busy = true
+		yes.Text = "Loading..."
+		task.spawn(function()
+			local ok, reason = true, nil
+			if onYes then
+				local called, result, message = pcall(onYes)
+				if not called then
+					ok, reason = false, result
+				elseif result == false then
+					ok, reason = false, message
+				end
+			end
+			if ok then
+				close()
+			else
+				busy = false
+				yes.Text = "Yes"
+				body.Text = string.sub(tostring(reason or "Couldn't load why148."), 1, 110)
+				body.TextColor3 = COLOR.ERROR
+			end
+		end)
+	end)
 
 	no.Activated:Connect(function()
-		close(onNo)
-	end)
-	yes.Activated:Connect(function()
-		close(onYes)
+		if closed or busy then
+			return
+		end
+		close()
+		if onNo then
+			task.spawn(onNo)
+		end
 	end)
 
 	tween(window, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
@@ -229,26 +282,37 @@ function Popup.Watch(config)
 		return false
 	end
 	genv.Why148Queued = key
-	print("[why148] popup queued, it will show in the next game")
 	return true
 end
 
 -- =========================================================
 -- what the queue runs in the new game
 -- =========================================================
+local function loadMain(url)
+	local got, body = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if not got or type(body) ~= "string" or body == "" or string.sub(body, 1, 3) == "404" then
+		return false, "Couldn't download the script. Check SCRIPT_URL in Why148.lua."
+	end
+	local fn, err = loadstring(body)
+	if not fn then
+		return false, "The script has an error: " .. tostring(err)
+	end
+	local ran, runErr = pcall(fn)
+	if not ran then
+		return false, "The script errored: " .. tostring(runErr)
+	end
+	return true
+end
+
 function Popup.Run(config)
 	if not game:IsLoaded() then
 		game.Loaded:Wait()
 	end
-	print("[why148] new game detected")
 	Popup.Watch(config)
 	Popup.Ask(function()
-		local ok, err = pcall(function()
-			loadstring(game:HttpGet(config.Script))()
-		end)
-		if not ok then
-			warn("[why148] couldn't load: " .. tostring(err))
-		end
+		return loadMain(config.Script)
 	end)
 end
 
