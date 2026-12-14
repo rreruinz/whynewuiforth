@@ -9,7 +9,7 @@ local AssetService = game:GetService("AssetService")
 local NAME = "Why148"
 local TITLE_DIM = "#50505a" -- the "148" in the title
 local TOGGLE_KEY = Enum.KeyCode.RightShift
-local SCRIPT_URL = "https://raw.githubusercontent.com/rreruinz/whynewuiforth/main/Why148.lua" -- THIS script (what "Yes" loads), set to your real file
+local SCRIPT_URL = "https://raw.githubusercontent.com/rreruinz/whynewuiforth/main/main/why148.lua" -- THIS script (what "Yes" loads), set to your real file
 local POPUP_URL = "https://raw.githubusercontent.com/rreruinz/whynewuiforth/main/games/popup.lua"
 
 local COLOR = {
