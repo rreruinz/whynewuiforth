@@ -203,17 +203,18 @@ end
 -- teleport watcher: queues this popup for the next game
 -- =========================================================
 function Popup.Watch(config)
-	local existing = genv.Why148Watch
-	if existing and existing.JobId == game.JobId then
-		return existing -- already watching in this server
+	if genv.Why148Autoexec then
+		return true -- the autoexec loader already shows the popup in every game
 	end
-	if existing then
-		pcall(existing.Stop) -- left over from an earlier game
+
+	local key = tostring(game.PlaceId) .. ":" .. game.JobId
+	if genv.Why148Queued == key then
+		return true -- already queued from this server
 	end
 
 	if not queueTeleport then
 		warn("[why148] queue_on_teleport isn't available here, so the new game popup can't follow you")
-		return nil
+		return false
 	end
 
 	local source = string.format(
@@ -221,23 +222,15 @@ function Popup.Watch(config)
 		config.Popup, config.Script, config.Popup
 	)
 
-	local queued = false
-	local connection = Players.LocalPlayer.OnTeleport:Connect(function(state)
-		if not queued and state ~= Enum.TeleportState.Failed then
-			queued = true
-			queueTeleport(source)
-		end
-	end)
-
-	local handle = { JobId = game.JobId }
-	function handle.Stop()
-		connection:Disconnect()
-		if genv.Why148Watch == handle then
-			genv.Why148Watch = nil
-		end
+	-- queue right away instead of waiting for OnTeleport, which some executors miss
+	local ok, err = pcall(queueTeleport, source)
+	if not ok then
+		warn("[why148] couldn't queue the popup: " .. tostring(err))
+		return false
 	end
-	genv.Why148Watch = handle
-	return handle
+	genv.Why148Queued = key
+	print("[why148] popup queued, it will show in the next game")
+	return true
 end
 
 -- =========================================================
@@ -247,6 +240,7 @@ function Popup.Run(config)
 	if not game:IsLoaded() then
 		game.Loaded:Wait()
 	end
+	print("[why148] new game detected")
 	Popup.Watch(config)
 	Popup.Ask(function()
 		local ok, err = pcall(function()
