@@ -4,7 +4,7 @@
 --
 --   Popup.Watch(config)  keep the popup queued across teleports (no popup right now)
 --   Popup.Run(config)    watch + show the popup now (this is what the queue runs)
---   Popup.Reset()        turn the popup back on after a Quit (why148 calls this when it starts)
+--   Popup.Reset()        turn the popup back on after "Quit fully" (why148 calls this when it starts)
 --
 --   config = { Script = "<url of the main why148 script>", Popup = "<url of this file>" }
 
@@ -30,6 +30,9 @@ local COLOR = {
 	TEXT_DIM = Color3.fromRGB(122, 122, 132),
 	ICON_ON = Color3.fromRGB(238, 238, 244),
 	ERROR = Color3.fromRGB(204, 102, 102),
+	CONFIRM = Color3.fromRGB(23, 23, 28), -- background of the small "No" popup
+	CONFIRM_LINE = Color3.fromRGB(50, 50, 58),
+	SHADE = Color3.fromRGB(0, 0, 0), -- dims the main popup behind it
 }
 
 local WIN_W, WIN_H = 330, 150
@@ -38,6 +41,8 @@ local HEAD_H = 32 -- header row with the brand and game name
 local BTN_H = 30
 local GAP = 6 -- space between the buttons
 local WIN_RADIUS, BTN_RADIUS = 6, 4
+local SMALL_W, SMALL_H = 250, 100 -- the small "No" popup
+local SMALL_PAD = 12
 
 local okEnv, genv = pcall(getgenv)
 if not okEnv or type(genv) ~= "table" then
@@ -94,13 +99,70 @@ local function guiParent()
 	return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
+local function button(parent, text, x, y, width, primary)
+	local base = primary and COLOR.ICON_ON or COLOR.SURFACE
+	local hover = primary and Color3.new(1, 1, 1) or COLOR.PILL
+	local textBase = primary and COLOR.WINDOW or COLOR.TEXT_DIM
+	local textHover = primary and COLOR.WINDOW or COLOR.TEXT
+
+	local b = make("TextButton", {
+		Name = text, AutoButtonColor = false, Text = text, Font = Enum.Font.GothamMedium, TextSize = 12,
+		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(width, BTN_H),
+		BackgroundColor3 = base, TextColor3 = textBase, BorderSizePixel = 0,
+	}, parent)
+	corner(b, BTN_RADIUS)
+	if not primary then
+		stroke(b)
+	end
+	b.MouseEnter:Connect(function()
+		tween(b, 0.12, { BackgroundColor3 = hover, TextColor3 = textHover })
+	end)
+	b.MouseLeave:Connect(function()
+		tween(b, 0.12, { BackgroundColor3 = base, TextColor3 = textBase })
+	end)
+	return b
+end
+
+-- tiny X drawn from two thin lines, so it looks the same with any font
+local function closeButton(parent)
+	local b = make("TextButton", {
+		Name = "Close", AutoButtonColor = false, Text = "", AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(18, 18),
+		BackgroundColor3 = COLOR.PILL, BackgroundTransparency = 1, BorderSizePixel = 0,
+	}, parent)
+	corner(b, BTN_RADIUS)
+
+	local lines = {}
+	for i, angle in ipairs({ 45, -45 }) do
+		lines[i] = make("Frame", {
+			Name = "Stroke" .. i, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(9, 1), Rotation = angle,
+			BackgroundColor3 = COLOR.TEXT_DIM, BorderSizePixel = 0,
+		}, b)
+	end
+
+	local function paint(color, transparency)
+		tween(b, 0.12, { BackgroundTransparency = transparency })
+		for _, line in ipairs(lines) do
+			tween(line, 0.12, { BackgroundColor3 = color })
+		end
+	end
+	b.MouseEnter:Connect(function()
+		paint(COLOR.TEXT, 0)
+	end)
+	b.MouseLeave:Connect(function()
+		paint(COLOR.TEXT_DIM, 1)
+	end)
+	return b
+end
+
 -- =========================================================
 -- popup
 -- =========================================================
 local Popup = {}
 
 -- onYes may return false, "reason" to keep the popup open and show the reason.
--- onNo and onQuit are optional callbacks.
+-- onNo ("Load next time") and onQuit ("Quit fully") are optional callbacks.
 function Popup.Ask(onYes, onNo, onQuit)
 	local parent = guiParent()
 	local old = parent:FindFirstChild(NAME)
@@ -184,37 +246,81 @@ function Popup.Ask(onYes, onNo, onQuit)
 		end)
 	end
 
-	local buttonW = (WIN_W - PAD * 2 - GAP * 2) / 3
-	local function button(text, x, primary)
-		local base = primary and COLOR.ICON_ON or COLOR.SURFACE
-		local hover = primary and Color3.new(1, 1, 1) or COLOR.PILL
-		local textBase = primary and COLOR.WINDOW or COLOR.TEXT_DIM
-		local textHover = primary and COLOR.WINDOW or COLOR.TEXT
+	local buttonW = (WIN_W - PAD * 2 - GAP) / 2
+	local buttonY = WIN_H - PAD - BTN_H
+	local yes = button(window, "Yes", PAD, buttonY, buttonW, true)
+	local no = button(window, "No", PAD + buttonW + GAP, buttonY, buttonW, false)
 
-		local b = make("TextButton", {
-			Name = text, AutoButtonColor = false, Text = text, Font = Enum.Font.GothamMedium, TextSize = 12,
-			Position = UDim2.fromOffset(x, WIN_H - PAD - BTN_H), Size = UDim2.fromOffset(buttonW, BTN_H),
-			BackgroundColor3 = base, TextColor3 = textBase, BorderSizePixel = 0,
+	-- small popup shown on top of the main one after "No"
+	local confirm -- the shade + small popup while it's open
+	local function openConfirm()
+		sound:Play()
+
+		-- a button, so clicks can't reach Yes / No underneath
+		confirm = make("TextButton", {
+			Name = "Confirm", AutoButtonColor = false, Text = "", Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = COLOR.SHADE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 10,
 		}, window)
-		corner(b, BTN_RADIUS)
-		if not primary then
-			stroke(b)
+		corner(confirm, WIN_RADIUS)
+		tween(confirm, 0.18, { BackgroundTransparency = 0.35 })
+
+		local small = make("Frame", {
+			Name = "Small", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(SMALL_W, SMALL_H), BackgroundColor3 = COLOR.CONFIRM, BorderSizePixel = 0,
+		}, confirm)
+		corner(small, WIN_RADIUS)
+		stroke(small, COLOR.CONFIRM_LINE)
+		local pop = make("UIScale", { Scale = 0.9 }, small)
+		tween(pop, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+
+		make("TextLabel", {
+			Name = "Heading", BackgroundTransparency = 1, Position = UDim2.fromOffset(SMALL_PAD, 8),
+			Size = UDim2.new(1, -SMALL_PAD * 2 - 20, 0, 18),
+			Text = "Not this game", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = COLOR.TEXT,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, small)
+
+		make("TextLabel", {
+			Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(SMALL_PAD, 30),
+			Size = UDim2.new(1, -SMALL_PAD * 2, 0, 16),
+			Text = "Should why148 ask again?", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = COLOR.TEXT_DIM,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, small)
+
+		local smallW = (SMALL_W - SMALL_PAD * 2 - GAP) / 2
+		local smallY = SMALL_H - SMALL_PAD - BTN_H
+		local quitFully = button(small, "Quit fully", SMALL_PAD, smallY, smallW, false)
+		local nextTime = button(small, "Load next time", SMALL_PAD + smallW + GAP, smallY, smallW, true)
+
+		local function choose(callback)
+			if closed then
+				return
+			end
+			close()
+			if callback then
+				task.spawn(callback)
+			end
 		end
-		b.MouseEnter:Connect(function()
-			tween(b, 0.12, { BackgroundColor3 = hover, TextColor3 = textHover })
+		quitFully.Activated:Connect(function()
+			choose(onQuit)
 		end)
-		b.MouseLeave:Connect(function()
-			tween(b, 0.12, { BackgroundColor3 = base, TextColor3 = textBase })
+		nextTime.Activated:Connect(function()
+			choose(onNo) -- the popup is already queued for the next game
 		end)
-		return b
+
+		-- X goes back to the main popup
+		closeButton(small).Activated:Connect(function()
+			if closed or not confirm then
+				return
+			end
+			sound:Play()
+			confirm:Destroy()
+			confirm = nil
+		end)
 	end
 
-	local yes = button("Yes", PAD, true)
-	local no = button("No", PAD + buttonW + GAP, false)
-	local quit = button("Quit", PAD + (buttonW + GAP) * 2, false)
-
 	yes.Activated:Connect(function()
-		if closed or busy then
+		if closed or busy or confirm then
 			return
 		end
 		busy = true
@@ -241,23 +347,10 @@ function Popup.Ask(onYes, onNo, onQuit)
 	end)
 
 	no.Activated:Connect(function()
-		if closed or busy then
+		if closed or busy or confirm then
 			return
 		end
-		close()
-		if onNo then
-			task.spawn(onNo)
-		end
-	end)
-
-	quit.Activated:Connect(function()
-		if closed or busy then
-			return
-		end
-		close()
-		if onQuit then
-			task.spawn(onQuit)
-		end
+		openConfirm()
 	end)
 
 	tween(window, 0.45, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
@@ -298,11 +391,8 @@ function Popup.Watch(config)
 end
 
 -- =========================================================
--- what the queue runs in the new game
--- =========================================================
--- =========================================================
--- quit: no more popups until why148 is run again
--- (a tiny flag file, deleted by Popup.Reset, so a new Roblox session starts fresh)
+-- quit fully: no more popups until why148 is run again
+-- (a tiny flag file, deleted by Popup.Reset when the main script starts)
 -- =========================================================
 local QUIT_FILE = "Why148.quit"
 
@@ -318,7 +408,7 @@ function Popup.Quit()
 		writefile(QUIT_FILE, "1")
 	end)
 	if not ok then
-		warn("[why148] couldn't remember Quit, the popup will show again in the next game")
+		warn("[why148] couldn't remember Quit fully, the popup will show again in the next game")
 	end
 end
 
@@ -330,6 +420,9 @@ function Popup.Reset()
 	end)
 end
 
+-- =========================================================
+-- what the queue runs in the new game
+-- =========================================================
 local function loadMain(url)
 	local got, body = pcall(function()
 		return game:HttpGet(url)
@@ -353,7 +446,7 @@ function Popup.Run(config)
 		game.Loaded:Wait()
 	end
 	if quitSet() then
-		return -- Quit was pressed earlier this session: show nothing, queue nothing
+		return -- "Quit fully" was pressed: show nothing, queue nothing
 	end
 	Popup.Watch(config)
 	Popup.Ask(function()
