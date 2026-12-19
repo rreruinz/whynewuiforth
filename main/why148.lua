@@ -6,10 +6,10 @@ local AssetService = game:GetService("AssetService")
 -- =========================================================
 -- config
 -- =========================================================
-local NAME = "Why148"
-local TITLE_DIM = "#50505a" -- the "148" in the title
+local NAME = "StarsInLight"
+local GOLD_HEX = "#f5c342" -- gold accent for text
 local TOGGLE_KEY = Enum.KeyCode.RightShift
-local SCRIPT_URL = "https://raw.githubusercontent.com/rreruinz/whynewuiforth/main/main/why148.lua" -- THIS script (what "Yes" loads), set to your real file
+local SCRIPT_URL = "https://raw.githubusercontent.com/rreruinz/whynewuiforth/main/main/why148.lua" -- this script on GitHub (what "Yes" loads)
 local POPUP_URL = "https://raw.githubusercontent.com/rreruinz/whynewuiforth/main/games/popup.lua"
 
 local COLOR = {
@@ -21,7 +21,7 @@ local COLOR = {
 	CHIP = Color3.fromRGB(27, 27, 31),
 	TEXT = Color3.fromRGB(226, 226, 232),
 	TEXT_DIM = Color3.fromRGB(122, 122, 132),
-	ICON_ON = Color3.fromRGB(238, 238, 244),
+	ICON_ON = Color3.fromRGB(245, 195, 66), -- gold (selected tab icon)
 }
 
 local TABS = {
@@ -32,20 +32,20 @@ local TABS = {
 	{ name = "Settings", icon = "gear", left = "Interface", right = "Configs" },
 }
 
-local WIN_W, WIN_H = 780, 480
+local WIN_W, WIN_H = 820, 480
 local PAD = 8
 local BAR_H = 56
 local TAB_W, TAB_H = 92, 40
 local TAB_INSET = 4
 local CLICK_SOUND_ID = "rbxassetid://88442833509532" -- played when switching tabs
 local CLICK_VOLUME = 0.6
-local NAV_X = 124 -- where the merged tabs + account pill starts
+local NAV_X = 156 -- where the merged tabs + account pill starts
 local CHIP_W = 148 -- account display width
 
 local ICON = 16 -- icon size on screen (px)
 local ICON_QUALITY = 3 -- drawn this many times bigger, then shrunk
 
-local LOGO_W, LOGO_H = 36, 13 -- logo size on screen (px)
+local LOGO_W, LOGO_H = 30, 30 -- logo size on screen (px)
 local LOGO_QUALITY = 4
 
 -- =========================================================
@@ -433,56 +433,56 @@ local function buildIcon(kind, parent)
 end
 
 -- =========================================================
--- logo: four ribbons drawn into one white image, shading baked into alpha
+-- logo: two gold stars drawn into an image (distance fields, like the icons)
 -- =========================================================
-local ART_X, ART_Y, ART_W = 30, 123, 520 -- artwork window: left edge, vertical centre, width
+local STAR_CORE = { 255, 244, 180 } -- colour in the middle of a star
+local STAR_TIP = { 236, 166, 24 } -- colour at the points
 
-local function slab(topY, topX, width, botY, botX)
-	return polygon({ { topX, topY }, { topX + width, topY }, { botX + width, botY }, { botX, botY } })
-end
-
-local function ramp(y0, y1, from, to)
-	return function(_, y)
-		return from + (to - from) * math.clamp((y - y0) / (y1 - y0), 0, 1)
+-- four-point star with thin curved points; a bigger power makes the points sharper
+local function star(cx, cy, radius, power)
+	local points = {}
+	local steps = 48
+	for i = 0, steps - 1 do
+		local t = i / steps * 2 * math.pi
+		local c, s = math.cos(t), math.sin(t)
+		points[#points + 1] = {
+			cx + radius * math.sign(c) * math.abs(c) ^ power,
+			cy + radius * math.sign(s) * math.abs(s) ^ power,
+		}
 	end
+	return polygon(points)
 end
 
--- drawn back to front. shade = brightness, fade = see-through amount
-local LOGO_LAYERS = {
-	{ shape = slab(38, 35, 93, 208, 135), shade = ramp(38, 208, 1, 0.82) }, -- left \
-	{ shape = slab(52, 205, 92, 208, 352), shade = ramp(52, 208, 1, 0.85) }, -- big middle \
-	{
-		shape = slab(38, 440, 108, 208, 400), -- right /, fades out to the left and down
-		shade = function()
-			return 1
-		end,
-		fade = function(x, y)
-			return math.clamp((x - 370) / 170, 0.05, 1) * (1 - 0.6 * math.clamp((y - 38) / 170, 0, 1))
-		end,
-	},
-	{ shape = slab(52, 210, 62, 208, 160), shade = ramp(52, 208, 0.8, 0.6) }, -- middle / (fold)
+local LOGO_STARS = {
+	{ cx = 38, cy = 61, radius = 36 }, -- big
+	{ cx = 78, cy = 22, radius = 17 }, -- small
 }
+for _, s in ipairs(LOGO_STARS) do
+	s.shape = star(s.cx, s.cy, s.radius, 3.6)
+end
 
-local function logoPixel(col, row, pw)
-	local unit = ART_W / pw
-	local x = ART_X + (col + 0.5) * unit
-	local y = ART_Y - ART_W * LOGO_H / LOGO_W / 2 + (row + 0.5) * unit
-	local alpha, tone = 0, 0
-	for _, layer in ipairs(LOGO_LAYERS) do
-		local a = math.clamp(0.5 - layer.shape(x, y) / unit, 0, 1) * (layer.fade and layer.fade(x, y) or 1)
-		if a > 0 then
-			local newAlpha = a + alpha * (1 - a)
-			tone = (layer.shade(x, y) * a + tone * alpha * (1 - a)) / newAlpha
-			alpha = newAlpha
+local function logoPixel(col, row, res)
+	local unit = 100 / res
+	local x, y = (col + 0.5) * unit, (row + 0.5) * unit
+	local alpha, best = 0, nil
+	for _, s in ipairs(LOGO_STARS) do
+		local a = math.clamp(0.5 - s.shape(x, y) / unit, 0, 1)
+		if not best or a > alpha then
+			best = s
+			alpha = a
 		end
 	end
-	return 255, 255, 255, math.floor(alpha * tone * 255 + 0.5)
+	local d = math.clamp(math.sqrt((x - best.cx) ^ 2 + (y - best.cy) ^ 2) / best.radius, 0, 1) ^ 0.7
+	local function mix(k)
+		return math.floor(STAR_CORE[k] + (STAR_TIP[k] - STAR_CORE[k]) * d + 0.5)
+	end
+	return mix(1), mix(2), mix(3), math.floor(alpha * 255 + 0.5)
 end
 
 local function drawLogo(label)
-	local pw, ph = LOGO_W * LOGO_QUALITY, LOGO_H * LOGO_QUALITY
-	return applyImage(label, "Why148Logo_" .. pw .. "x" .. ph .. ".png", pw, ph, function(i)
-		return logoPixel(i % pw, math.floor(i / pw), pw)
+	local res = LOGO_W * LOGO_QUALITY
+	return applyImage(label, "Why148Logo_stars_" .. res .. ".png", res, res, function(i)
+		return logoPixel(i % res, math.floor(i / res), res)
 	end)
 end
 
@@ -531,14 +531,14 @@ if not drawLogo(mark) then
 	mark:Destroy()
 	make("TextLabel", {
 		Name = "Logo", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0),
-		Size = UDim2.fromOffset(LOGO_W, LOGO_H), BackgroundTransparency = 1, Text = "w",
-		Font = Enum.Font.GothamBold, TextSize = 22, TextColor3 = Color3.new(1, 1, 1),
+		Size = UDim2.fromOffset(LOGO_W, LOGO_H), BackgroundTransparency = 1, Text = "*",
+		Font = Enum.Font.GothamBold, TextSize = 26, TextColor3 = COLOR.ICON_ON,
 	}, bar)
 end
 
 make("TextLabel", {
-	Name = "Title", BackgroundTransparency = 1, Position = UDim2.fromOffset(52, 0), Size = UDim2.fromOffset(70, BAR_H),
-	Text = 'why<font color="' .. TITLE_DIM .. '">148</font>', RichText = true,
+	Name = "Title", BackgroundTransparency = 1, Position = UDim2.fromOffset(LOGO_W + 14, 0), Size = UDim2.fromOffset(112, BAR_H),
+	Text = 'Stars in <font color="' .. GOLD_HEX .. '">light</font>', RichText = true,
 	Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = COLOR.TEXT,
 	TextXAlignment = Enum.TextXAlignment.Left,
 }, bar)
@@ -765,6 +765,9 @@ task.spawn(function()
 		return loadstring(game:HttpGet(POPUP_URL))()
 	end)
 	if ok and type(popup) == "table" then
+		if popup.Reset then
+			popup.Reset() -- running why148 again turns the popup back on after a Quit
+		end
 		popup.Watch({ Script = SCRIPT_URL, Popup = POPUP_URL })
 	else
 		warn("[why148] couldn't load popup.lua: " .. tostring(ok and "file is empty or missing on GitHub" or popup))
